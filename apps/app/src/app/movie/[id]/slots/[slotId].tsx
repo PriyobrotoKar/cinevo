@@ -16,9 +16,9 @@ import { Link, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { useEffect, useRef } from "react";
 import { ScrollView } from "react-native";
-import { cn } from "@/lib/utils";
+import { cn, formatPrice } from "@/lib/utils";
 import { IconX } from "@tabler/icons-react-native";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, ButtonText } from "@/components/ui/button";
 import Animated, {
@@ -28,13 +28,24 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { selectedSeatAtom } from "@/lib/atoms";
+import { isSeatSelectedAtomFamily, selectedSeatAtom } from "@/lib/atoms";
+import { usePaymentSummary } from "@/hooks/use-payment-summary";
 
 export default function BookSeatsPage() {
   const { slotId, id, cinemaId } = useLocalSearchParams();
   const movie = movies.find((movie) => movie.id === id);
   const cinema = cinemas.find((cinema) => cinema.id === cinemaId);
   const show = cinema?.shows.find((show) => show.id === slotId);
+  const navigation = useNavigation();
+  const setSelectedSeats = useSetAtom(selectedSeatAtom);
+
+  useEffect(
+    () =>
+      navigation.addListener("beforeRemove", () => {
+        setSelectedSeats([]);
+      }),
+    [navigation, setSelectedSeats],
+  );
 
   if (!movie || !cinema || !show) {
     return (
@@ -213,19 +224,17 @@ interface LayoutSeatProps {
 }
 
 function LayoutSeat({ seat, group }: LayoutSeatProps) {
-  const [selectedSeats, setSelectedSeats] = useAtom(selectedSeatAtom);
-  const navigation = useNavigation();
-  const seatIds = selectedSeats.map((s) => s.id);
-  const isSelected = seatIds.includes(seat.id);
+  const isSelected = useAtomValue(isSeatSelectedAtomFamily(seat.id));
+  const setSelectedSeats = useSetAtom(selectedSeatAtom);
 
   const handleSelectSeat = () => {
     if (seat.isBooked || seat.type === "gap") return;
 
-    if (isSelected) {
-      setSelectedSeats(selectedSeats.filter((s) => s.id !== seat.id));
-    } else {
-      setSelectedSeats([...selectedSeats, { id: seat.id, group }]);
-    }
+    setSelectedSeats((selectedSeats) =>
+      isSelected
+        ? selectedSeats.filter((s) => s.id !== seat.id)
+        : [...selectedSeats, { id: seat.id, group }],
+    );
   };
 
   const renderSeat = () => {
@@ -245,14 +254,6 @@ function LayoutSeat({ seat, group }: LayoutSeatProps) {
       </Text>
     );
   };
-
-  useEffect(
-    () =>
-      navigation.addListener("beforeRemove", () => {
-        setSelectedSeats([]);
-      }),
-    [navigation],
-  );
 
   return (
     <Pressable
@@ -318,30 +319,21 @@ interface SeatLegendProps {
 
 function SeatLegend({ show, movie, cinema }: SeatLegendProps) {
   const insets = useSafeAreaInsets();
-  const selectedSeats = useAtomValue(selectedSeatAtom);
   const { rowGroups } = show.screen.layout;
-  const selectedSeatGroupIds = selectedSeats.map((s) => s.group);
-  const filteredRowGroups = rowGroups.filter((group) =>
-    selectedSeatGroupIds.includes(group.id),
-  );
-  const selectedSeatGroupCountMap: Record<string, number> = {};
-  selectedSeats.forEach((s) => {
-    selectedSeatGroupCountMap[s.group] =
-      (selectedSeatGroupCountMap[s.group] || 0) + 1;
-  });
+  const { totalPrice, groupedSeats } = usePaymentSummary({ rowGroups });
 
-  const totalPrice = filteredRowGroups.reduce(
-    (acc, group) => acc + group.price * selectedSeatGroupCountMap[group.id],
+  const selectedSeatCount = Object.values(groupedSeats).reduce(
+    (acc, { seats }) => acc + seats.length,
     0,
   );
 
-  const hasSelection = selectedSeats.length > 0;
+  const hasSelection = selectedSeatCount > 0;
 
   const progress = useSharedValue(0);
 
   useEffect(() => {
     progress.value = withTiming(hasSelection ? 1 : 0, {
-      duration: 300,
+      duration: 200,
       easing: Easing.inOut(Easing.ease),
     });
   }, [hasSelection]);
@@ -404,7 +396,8 @@ function SeatLegend({ show, movie, cinema }: SeatLegendProps) {
           <Button>
             <ButtonText>Proceed to checkout</ButtonText>
             <ButtonText className="text-xs font-normal leading-none">
-              {selectedSeats.length} Seats Selected | Total Price ₹{totalPrice}
+              {selectedSeatCount} Seats Selected | Total Price{" "}
+              {formatPrice(totalPrice)}
             </ButtonText>
           </Button>
         </Link>

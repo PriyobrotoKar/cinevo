@@ -8,6 +8,7 @@ import { ImageRenderer } from "@/components/ui/image-renderer";
 import { Movie, movies } from "@/lib/mock";
 import { FlatList } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { ProfileMenu } from "@/components/profile-menu";
 
 export default function HomeScreen() {
   const isAndroid = Platform.OS === "android";
@@ -38,7 +39,8 @@ function Header() {
           <Icon as={IconChevronDown} className="text-muted-foreground" />
         </View>
       </View>
-      <Avatar />
+      <ProfileMenu />
+      {/*<Avatar />*/}
     </View>
   );
 }
